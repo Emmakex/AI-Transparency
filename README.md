@@ -1,5 +1,14 @@
 # Kairoseth AI Transparency for WordPress
 
+<!-- emmakex-portfolio-overview:v1 -->
+> **EN:** WordPress plugin for transparency around AI usage.
+>
+> **ES:** Plugin WordPress para la transparencia sobre el uso de inteligencia artificial.
+
+[Public portfolio](https://github.com/Emmakex/Emmakex/blob/main/docs/PORTFOLIO.md) · [Documentation standard](https://github.com/Emmakex/Emmakex/blob/main/docs/DOCUMENTATION_STANDARD.md)
+<!-- /emmakex-portfolio-overview -->
+
+
 **Plugin:** Kairoseth AI Transparency  
 **Current release candidate:** `1.2.0`  
 **Current public stable:** `1.1.0`  

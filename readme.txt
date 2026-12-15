@@ -2,7 +2,7 @@
 Contributors: eduardoyauri
 Tags: ai transparency, eu ai act, ai disclosure, article 50, artificial intelligence
 Requires at least: 6.6
-Tested up to: 7.1
+Tested up to: 7.2
 Requires PHP: 7.4
 Stable tag: 1.3.0
 License: MIT

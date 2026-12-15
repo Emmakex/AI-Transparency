@@ -5,6 +5,7 @@ on:
     paths:
       - '.github/workflows/wordpress-release-guard.yml'
       - 'scripts/wordpress-release-guard.py'
+      - 'scripts/wordpress-svn-rehearsal.py'
   workflow_dispatch:
     inputs:
       version:
@@ -53,6 +54,8 @@ jobs:
           mkdir -p approved evidence
       - name: Install SVN client
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends subversion
+      - name: Rehearse SVN commit locally (no credentials or public writes)
+        run: python3 scripts/wordpress-svn-rehearsal.py
       - name: Resolve exact published GitHub release
         run: |
           set -euo pipefail

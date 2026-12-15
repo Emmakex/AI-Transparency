@@ -1,0 +1,71 @@
+name: WordPress.org Release Guard
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/wordpress-release-guard.yml'
+      - 'scripts/wordpress-release-guard.py'
+  workflow_dispatch:
+    inputs:
+      version:
+        description: Stable directory version (X.Y.Z)
+        required: true
+        default: 1.3.0
+      sha256:
+        description: Independently accepted inner ZIP SHA-256
+        required: true
+        default: 3548cb5168537e84336dfb0d66e20a895ce02329fe730856ac42a7ab64a4e1fe
+      mode:
+        type: choice
+        options: [audit, plan]
+        default: audit
+        required: true
+        description: Audit published version or plan a newer one (read only)
+
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: wordpress-release-guard-${{ github.repository }}
+  cancel-in-progress: false
+jobs:
+  guard:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      VERSION: ${{ inputs.version || '1.3.0' }}
+      EXPECTED_SHA: ${{ inputs.sha256 || '3548cb5168537e84336dfb0d66e20a895ce02329fe730856ac42a7ab64a4e1fe' }}
+      MODE: ${{ inputs.mode || 'audit' }}
+      SLUG: kairoseth-ai-transparency
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Test release gate and validate inputs
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/wordpress-release-guard.py --self-test
+          [[ "$VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
+          [[ "$EXPECTED_SHA" =~ ^[a-f0-9]{64}$ ]]
+          [[ "$MODE" == audit || "$MODE" == plan ]]
+          mkdir -p approved evidence
+      - name: Install SVN client
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends subversion
+      - name: Resolve exact published GitHub release
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$VERSION" > "$RUNNER_TEMP/release.json"
+          jq -e --arg v "$VERSION" --arg zip "$SLUG-$VERSION.zip" --arg hash "sha256:$EXPECTED_SHA" '.tag_name==$v and .draft==false and .prerelease==false and ([.assets[] | select(.name==$zip and .digest==$hash)] | length)==1' "$RUNNER_TEMP/release.json" >/dev/null
+          gh release download "$VERSION" --repo "$GITHUB_REPOSITORY" --pattern "$SLUG-$VERSION.zip" --dir approved
+      - name: Verify source package and compare directory distribution
+        run: |
+          set -euo pipefail
+          python3 scripts/wordpress-release-guard.py --slug "$SLUG" --version "$VERSION" --zip "approved/$SLUG-$VERSION.zip" --sha256 "$EXPECTED_SHA" --mode "$MODE" --report evidence/release-guard.json
+      - name: Preserve verified plan or parity evidence
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordpress-release-guard
+          path: evidence/release-guard.json
+          if-no-files-found: error

@@ -6,6 +6,7 @@ on:
       - '.github/workflows/wordpress-release-guard.yml'
       - 'scripts/wordpress-release-guard.py'
       - 'scripts/wordpress-svn-rehearsal.py'
+      - 'scripts/wordpress-svn-publish.py'
   workflow_dispatch:
     inputs:
       version:
@@ -18,10 +19,14 @@ on:
         default: 3548cb5168537e84336dfb0d66e20a895ce02329fe730856ac42a7ab64a4e1fe
       mode:
         type: choice
-        options: [audit, plan]
+        options: [audit, plan, publish]
         default: audit
         required: true
-        description: Audit published version or plan a newer one (read only)
+        description: Audit, plan, or explicitly publish a newer version
+      confirmation:
+        description: For publish, enter PUBLICAR VERSION SHA256 exactly
+        required: false
+        type: string
 
 permissions:
   contents: read
@@ -36,7 +41,7 @@ jobs:
     env:
       VERSION: ${{ inputs.version || '1.3.0' }}
       EXPECTED_SHA: ${{ inputs.sha256 || '3548cb5168537e84336dfb0d66e20a895ce02329fe730856ac42a7ab64a4e1fe' }}
-      MODE: ${{ inputs.mode || 'audit' }}
+      MODE: ${{ inputs.mode == 'publish' && 'plan' || inputs.mode || 'audit' }}
       SLUG: kairoseth-ai-transparency
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -55,7 +60,9 @@ jobs:
       - name: Install SVN client
         run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends subversion
       - name: Rehearse SVN commit locally (no credentials or public writes)
-        run: python3 scripts/wordpress-svn-rehearsal.py
+        run: |
+          python3 scripts/wordpress-svn-rehearsal.py
+          python3 scripts/wordpress-svn-publish.py self-test
       - name: Resolve exact published GitHub release
         run: |
           set -euo pipefail
@@ -72,3 +79,49 @@ jobs:
           name: wordpress-release-guard
           path: evidence/release-guard.json
           if-no-files-found: error
+      - name: Prepare exact transaction plan and package
+        if: env.MODE == 'plan'
+        run: |
+          set -euo pipefail
+          python3 scripts/wordpress-svn-publish.py plan --slug "$SLUG" --version "$VERSION" --zip "approved/$SLUG-$VERSION.zip" --sha256 "$EXPECTED_SHA" --plan evidence/publication-plan.json
+          cp "approved/$SLUG-$VERSION.zip" evidence/
+      - name: Preserve exact transaction input
+        if: env.MODE == 'plan'
+        uses: actions/upload-artifact@v4
+        with:
+          name: wordpress-publication-plan
+          path: evidence/
+          if-no-files-found: error
+  publish:
+    needs: guard
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.mode == 'publish'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    environment: wordpress-org
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ inputs.version }}
+      EXPECTED_SHA: ${{ inputs.sha256 }}
+      SLUG: kairoseth-ai-transparency
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: wordpress-publication-plan
+          path: approved
+      - name: Install SVN client
+        run: sudo apt-get update -qq && sudo apt-get install -y --no-install-recommends subversion
+      - name: Commit only the approved transaction
+        env:
+          WP_SVN_ENABLED: ${{ vars.WORDPRESS_SVN_ENABLED }}
+          WP_SVN_PASSWORD: ${{ secrets.WORDPRESS_SVN_PASSWORD }}
+          WP_SVN_CONFIRM: ${{ inputs.confirmation }}
+        run: |
+          set -euo pipefail
+          python3 scripts/wordpress-svn-publish.py publish --slug "$SLUG" --version "$VERSION" --zip "approved/$SLUG-$VERSION.zip" --sha256 "$EXPECTED_SHA" --plan approved/publication-plan.json
+      - name: Document delayed public verification
+        run: |
+          echo 'SVN commit verified. Public ZIP parity must be verified via audit after WordPress.org rollout; never retry the write for propagation delays.' >> "$GITHUB_STEP_SUMMARY"
